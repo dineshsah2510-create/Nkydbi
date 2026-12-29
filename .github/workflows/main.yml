@@ -1,0 +1,40 @@
+name: PREMRDP
+
+on:
+  workflow_dispatch:
+    inputs:
+      ts_authkey:
+        description: "Tailscale Auth Key"
+        required: true
+        type: string
+
+jobs:
+  rdp:
+    runs-on: windows-latest
+    timeout-minutes: 305
+
+    steps:
+      - name: Setup User
+        run: |
+          $sec = ConvertTo-SecureString "Rdp!9Xq#2025" -AsPlainText -Force
+          if (-not (Get-LocalUser -Name "PREM" -ErrorAction SilentlyContinue)) {
+            New-LocalUser -Name "PREM" -Password $sec -AccountNeverExpires
+            Add-LocalGroupMember Administrators "PREM"
+          }
+
+      - name: Start Tailscale
+        run: |
+          Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -OutFile "$env:TEMP\tailscale.msi"
+          Start-Process msiexec.exe -Wait -ArgumentList "/i","$env:TEMP\tailscale.msi","/quiet","/norestart"
+          & "$env:ProgramFiles\Tailscale\tailscale.exe" up --authkey "${{ inputs.ts_authkey }}" --hostname "PREM" --accept-dns=false
+
+      - name: Enable RDP
+        run: |
+          Set-ItemProperty "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name fDenyTSConnections -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+
+      - name: Show IP
+        run: |
+          $ip = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4 | Select-Object -First 1
+          Write-Host "IP: $ip | User: PREM | Pass: Rdp!9Xq#2025"
+          Start-Sleep -Seconds 25200
